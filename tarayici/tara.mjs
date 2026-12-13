@@ -1,8 +1,8 @@
 // Kullanım: node tarayici/tara.mjs <mangalar.json> <stok.json>
-// Her seriyi her mağazada arar, cilt numarasını başlıktan çıkarır, stok.json yazar.
+// Tüm serileri tüm mağazalarda aynı anda arar, cilt numarasını başlıktan çıkarır, stok.json yazar.
 // İlan durumu: stok (satışta) / on (ön siparişte) / ikisi de false (sayfası var, stok yok).
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { MAGAZALAR as ANA, HATALI, urunKontrol } from "./magazalar.mjs";
+import { MAGAZALAR as ANA, urunKontrol } from "./magazalar.mjs";
 import { EK_MAGAZALAR } from "./magazalar-ek.mjs";
 const MAGAZALAR = [...ANA, ...EK_MAGAZALAR];
 import { ciltNo, yabanci, turkceCilt, kesinCilt, urunSayfasi } from "./cilt.mjs";
@@ -53,13 +53,18 @@ ilerlemeYaz(true);
 
 const sira = x => x.stok ? 2 : x.on ? 1 : 0; // aynı mağazada aynı cilt: satışta > ön sipariş > stok yok
 const sonuc = { guncel: new Date().toISOString(), mangalar: {} };
-for (const [mi, m] of mangalar.entries()) {
+// Tüm mangalar ve tüm mağazalar aynı anda aranır (her biri ayrı istek).
+// ponytail: sınırsız eşzamanlılık; bir mağaza çok istekten engellemeye başlarsa mağaza başına sıra/limit eklenir.
+async function mangaTara(m, mi) {
   const sorgu = m.ara || m.ad, ciltler = {}, il = ilerleme.mangalar[mi].m;
-  for (const mg of MAGAZALAR) {
+  const sonuclar = await Promise.all(MAGAZALAR.map(async mg => {
     il[mg.id].d = "araniyor"; ilerlemeYaz();
-    HATALI.delete(mg.id);
     const bulunan = await mg.ara(sorgu);
-    if (HATALI.has(mg.id)) {
+    il[mg.id].d = "dogrulaniyor"; ilerlemeYaz();
+    return [mg, bulunan];
+  }));
+  for (const [mg, bulunan] of sonuclar) {
+    if (bulunan.hata) {
       il[mg.id].hata = true;
       for (const [n, l] of Object.entries(onceki[m.id]?.ciltler || {}))
         for (const x of l) if (x.magaza === mg.id) (ciltler[n] ||= []).push({ ...x, onceki: true });
@@ -73,18 +78,21 @@ for (const [mi, m] of mangalar.entries()) {
       if (!eski) liste.push(yeni);
       else if (sira(yeni) > sira(eski) || (sira(yeni) === sira(eski) && (u.fiyat ?? 1e9) < (eski.fiyat ?? 1e9))) Object.assign(eski, yeni);
     }
-    il[mg.id].d = "dogrulaniyor"; ilerlemeYaz();
-    await new Promise(r => setTimeout(r, 800)); // mağazaları yormamak için
   }
-  for (const n of Object.keys(ciltler)) if (!turkceCilt(ciltler[n])) delete ciltler[n];
-  // Alınanların üstündeki ciltler: satışta/ön siparişte görünen her ilanın ürün sayfası açılır;
+  // küçükten büyüğe: bir cilt, aynı mağazadaki bir önceki Türkçe cildin devamıysa da kabul edilir (bkz. turkceCilt)
+  for (const n of Object.keys(ciltler).sort((a, b) => a - b)) if (!turkceCilt(ciltler[n], ciltler[n - 1])) delete ciltler[n];
+  // Alınanların üstündeki ciltler: satışta/ön siparişte görünen her ilanın ürün sayfası açılır (hepsi aynı anda);
   // sayfa başka ürüne/ana sayfaya düşüyorsa ilan atılır, durumu (satışta / ön sipariş / stok yok) sayfadan alınır.
-  for (const n of Object.keys(ciltler).filter(n => +n > (m.alinan || 0))) {
-    for (const x of [...ciltler[n]].filter(x => (x.stok || x.on) && !x.onceki)) {
-      const k = await urunKontrol(x.url);
-      if (k && (!urunSayfasi(k.url) || yabanci(k.baslik) || ciltNo(k.baslik, sorgu) !== +n)) ciltler[n].splice(ciltler[n].indexOf(x), 1);
-      else { x.stok = !!k?.stok; x.on = k ? !k.stok && !!k.on : x.on; } // sayfa açılmadıysa satışta sayılmaz, kartın ön sipariş bilgisi kalır
-    }
+  const kontrol = Object.keys(ciltler).filter(n => +n > (m.alinan || 0))
+    .flatMap(n => ciltler[n].filter(x => (x.stok || x.on) && !x.onceki).map(x => [n, x]));
+  const atilan = new Set();
+  await Promise.all(kontrol.map(async ([n, x]) => {
+    const k = await urunKontrol(x.url);
+    if (k && (!urunSayfasi(k.url) || yabanci(k.baslik) || ciltNo(k.baslik, sorgu) !== +n)) atilan.add(x);
+    else { x.stok = !!k?.stok; x.on = k ? !k.stok && !!k.on : x.on; } // sayfa açılmadıysa satışta sayılmaz, kartın ön sipariş bilgisi kalır
+  }));
+  for (const n of Object.keys(ciltler)) {
+    ciltler[n] = ciltler[n].filter(x => !atilan.has(x));
     if (!ciltler[n].length) delete ciltler[n];
   }
   // son görülen = en az bir mağazada satışta ya da ön siparişte olan en yüksek cilt
@@ -102,6 +110,9 @@ for (const [mi, m] of mangalar.entries()) {
   ilerlemeYaz();
   console.log(`${m.ad}: son görülen ${sonGorulen}, ${Object.keys(ciltler).length} cilt bulundu`);
 }
+await Promise.all(mangalar.map(mangaTara));
+// stok.json'da sıra mangalar.json'daki gibi kalsın
+sonuc.mangalar = Object.fromEntries(mangalar.filter(m => sonuc.mangalar[m.id]).map(m => [m.id, sonuc.mangalar[m.id]]));
 sonuc.magazalar = Object.fromEntries(MAGAZALAR.map(m => [m.id, m.ad]));
 writeFileSync(cikti, JSON.stringify(sonuc));
 ilerleme.durum = "bitti"; ilerleme.bitis = new Date().toISOString();

@@ -1,7 +1,6 @@
 // Ek mağazalar: Tamadres, Amazon TR, Hepsiburada, Trendyol. magazalar.mjs ile aynı sözleşme:
 // ara(sorgu) -> [{ baslik, url, fiyat (TL | null), stok (bool) }], asla throw etmez. Bağımlılık yok (Node 20+ fetch; Trendyol için sistem curl'ü).
 import { execFile } from "node:child_process";
-import { HATALI } from "./magazalar.mjs";
 import { promisify } from "node:util";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
@@ -18,12 +17,18 @@ const TARAYICI = {
   "upgrade-insecure-requests": "1",
 };
 
-async function getir(url, { json, ...secenek } = {}) {
+// 429/503 (çok istek): tarama her şeyi aynı anda aradığı için bazı mağazalar kısıyor (Gerekli Şeyler ~5 eşzamanlı istek);
+// rastgele biraz bekleyip en fazla 5 kez yeniden dene. ponytail: mağaza hep kısarsa mağaza başına eşzamanlılık limiti eklenir.
+async function getir(url, { json, ...secenek } = {}, deneme = 0) {
   const r = await fetch(url, {
     ...secenek,
     headers: { "User-Agent": UA, "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7", Accept: json ? "application/json" : "text/html,application/xhtml+xml,*/*;q=0.8", ...secenek.headers },
     signal: AbortSignal.timeout(20_000),
   });
+  if ((r.status === 429 || r.status === 503) && deneme < 5) {
+    await new Promise(t => setTimeout(t, (+r.headers.get("retry-after") || 2 + Math.random() * 3 * (deneme + 1)) * 1000));
+    return getir(url, { json, ...secenek }, deneme + 1);
+  }
   if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
   return json ? r.json() : r.text();
 }
@@ -49,7 +54,7 @@ function magaza(id, ad, fn) {
         const r = await fn(sorgu);
         const diger = sorgu.replace(/['’]/g, (c) => (c === "'" ? "’" : "'"));
         return r.length || diger === sorgu ? r : await fn(diger);
-      } catch (e) { console.error(`[${id}] ${e.message}`); HATALI.add(id); return []; }
+      } catch (e) { console.error(`[${id}] ${e.message}`); return Object.assign([], { hata: true }); } // hata: tara.mjs önceki sonucu korur
     },
   };
 }

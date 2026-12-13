@@ -28,15 +28,21 @@ export function ciltNo(baslik, sorgu) {
 const YABANCI_YAYINEVI = /kodansha|viz media|yen press|shueisha|shogakukan|kadokawa|square enix|seven seas|dark horse|udon|tokyopop|vertical|hakusensha|akita shoten|futabasha|ichijinsha|mag garden|j-novel|denpa|ghost ship|titan comics|image comics|marvel|dc comics|panini|gl[eé]nat|carlsen|banpresto|sega|bandai|good smile|taito|furyu|kotobukiya/i;
 
 // Türkçe manga cildi olmayan ilan: ithal baskı (başlık kalıbı, yabancı yayınevi, D&R dil alanı) ya da roman (BKM kategorisi)
-export const yabanci = (baslik, { yayinci = "", dil = "", kategori = "" } = {}) =>
+// Hepsiburada/Trendyol yayınevini ayrı vermiyor; başlıkta ("Viz Media Dandadan 17") ya da linkte (/viz-media/) geçiyor
+export const yabanci = (baslik, { yayinci = "", dil = "", kategori = "", url = "" } = {}) =>
   /\bvol(ume)?\b|\((?=[^)]*\b(comics|kc|magazine|edition)\b)[^)]*\)|\bdeluxe\b|\bomnibus\b|\bbox set\b|\bhardcover\b|[぀-ヿ一-鿿]/i.test(baslik)
-  || YABANCI_YAYINEVI.test(yayinci) || (!!dil && !/^t[uü]rk[cç]e$/i.test(dil.trim())) || /(?<!çizgi )roman/i.test(kategori);
+  || YABANCI_YAYINEVI.test(`${yayinci} ${baslik} ${url.replace(/-/g, " ")}`) || (!!dil && !/^t[uü]rk[cç]e$/i.test(dil.trim())) || /(?<!çizgi )roman/i.test(kategori);
 
 // Ana sayfa / arama sayfasına giden link ürün değildir
 export const urunSayfasi = url => { try { return !/^\/?$|^\/(arama|search)\b/i.test(new URL(url).pathname); } catch { return false; } };
 
-// Türkçe baskı sayılır: başlıkta "cilt" geçiyorsa ya da en az iki farklı mağazada satılıyorsa
-export const turkceCilt = ilanlar => ilanlar.some(x => /\bcilt\b/i.test(x.baslik)) || new Set(ilanlar.map(x => x.magaza)).size >= 2;
+// Türkçe baskı sayılır: başlıkta "cilt" geçiyorsa, en az iki farklı mağazada satılıyorsa
+// ya da aynı mağazada Türkçe kabul edilmiş bir önceki cildin aynı başlık kalıbıyla devamıysa
+// (yeni cilt çoğu zaman önce tek mağazada ön siparişe açılır: Destek "Hikaru’nun Veda Ettiği Yaz 9" ← "... 8").
+const kalip = s => sade(s).replace(/\d+/g, "#");
+export const turkceCilt = (ilanlar, oncekiCilt = []) => ilanlar.some(x => /\bcilt\b/i.test(x.baslik))
+  || new Set(ilanlar.map(x => x.magaza)).size >= 2
+  || ilanlar.some(x => oncekiCilt.some(o => o.magaza === x.magaza && kalip(o.baslik) === kalip(x.baslik)));
 
 // Yeni cilt kanıtı: en az bir mağazada satışta ya da ön siparişte (tükenmiş / stok bilgisi olmayan ilan "yeni cilt" yaratamaz)
 export const kesinCilt = ilanlar => ilanlar.some(x => x.stok || x.on);

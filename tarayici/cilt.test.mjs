@@ -44,6 +44,10 @@ assert.ok(!yabanci("Titana Saldırı - Çöküşten Önce 1", { kategori: "Edebi
 assert.ok(turkceCilt([{magaza:"a",baslik:"Gachiakuta Cilt 10"}]));
 assert.ok(turkceCilt([{magaza:"a",baslik:"Berserk 20"},{magaza:"b",baslik:"Berserk 20"}]));
 assert.ok(!turkceCilt([{magaza:"gerekliseyler",baslik:"Vinland Saga 14"}]));
+// tek mağazada ön siparişe açılan yeni cilt: aynı mağazadaki önceki cildin devamı
+assert.ok(turkceCilt([{magaza:"destekdukkan",baslik:"Hikaru’nun Veda Ettiği Yaz 9"}], [{magaza:"destekdukkan",baslik:"Hikaru’nun Veda Ettiği Yaz 8"}]));
+// ithal baskı, aynı mağazanın Türkçe "Cilt N" kalıbına uymaz
+assert.ok(!turkceCilt([{magaza:"gerekliseyler",baslik:"Vinland Saga 14"}], [{magaza:"gerekliseyler",baslik:"Vinland Saga Cilt 13"}]));
 // yeni cilt için iki mağazada stok şart: tek mağaza ya da stoksuz ilan "Yeni: 20. cilt" yaratamaz
 assert.ok(kesinCilt([{magaza:"dr",baslik:"Berserk 20",stok:true}]));
 assert.ok(kesinCilt([{magaza:"dr",baslik:"Berserk 20",stok:false,on:true}]));
@@ -55,3 +59,7 @@ assert.ok(!urunSayfasi("https://www.dr.com.tr/search?q=Berserk"));
 assert.ok(!urunSayfasi("https://www.gerekliseyler.com.tr/arama/Berserk"));
 assert.ok(urunSayfasi("https://www.dr.com.tr/kitap/berserk-19/kentaro-miura/manga/urunno=0002242314001"));
 console.log("cilt testleri geçti");
+// yayınevi başlıkta / linkte
+assert.ok(yabanci("Viz Media Dandadan 17"));
+assert.ok(yabanci("Dandadan 17", { url: "https://www.trendyol.com/viz-media/dandadan-17-p-1144554401" }));
+assert.ok(!yabanci("Dandadan 8", { url: "https://www.trendyol.com/gerekli-seyler/dandadan-8-p-1" }));
