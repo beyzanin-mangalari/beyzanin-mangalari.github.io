@@ -46,9 +46,11 @@ function magaza(id, ad, fn) {
     ara: async (sorgu) => {
       try {
         const r = await fn(sorgu);
-        // Bazı mağazalar kesme işaretini harfiyen eşliyor (Kitapsepeti "Hikaru'nun" bulmaz, "Hikaru’nun" bulur): boşsa diğeriyle dene
+        // Bazı mağazalar kesme işaretini harfiyen eşliyor (Kitapsepeti "Hikaru'nun" bulmaz, "Hikaru’nun" bulur):
+        // ilk arama başka ürün döndürse de iki yazımı da ara, url'ye göre birleştir
         const diger = sorgu.replace(/['’]/g, (c) => (c === "'" ? "’" : "'"));
-        return r.length || diger === sorgu ? r : await fn(diger);
+        if (diger === sorgu) return r;
+        return [...new Map([...r, ...(await fn(diger))].map((u) => [u.url, u])).values()];
       } catch (e) { console.error(`[${id}] ${e.message}`); return Object.assign([], { hata: true }); } // hata: tara.mjs önceki sonucu korur
     },
   };

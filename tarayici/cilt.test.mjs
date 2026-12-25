@@ -81,3 +81,11 @@ assert.equal((await urunKontrol(trendyolUrl, async (url) => ({ url, html: sayfa 
 assert.equal(await urunKontrol(trendyolUrl, async () => { throw new Error("403"); }), null);
 globalThis.fetch = asilFetch;
 console.log("ürün kontrol testleri geçti");
+// kesme işareti (ağsız): düz ' araması boş dönmese de ’ yazımı aranır, ortak ürün bir kez gelir
+const { MAGAZALAR } = await import("./magazalar.mjs");
+const kart = (yol) => `<div class="product-item effect-wrapper"><a href="/${yol}" class="product-title">${yol}</a>`;
+globalThis.fetch = async (url) => ({ ok: true, text: async () => (new URL(url).searchParams.get("q").includes("’") ? kart("yaz-8") + kart("yaz-9") : kart("yaz-8")) });
+const bulunan = await MAGAZALAR.find((m) => m.id === "kitapsepeti").ara("Hikaru'nun Veda Ettiği Yaz");
+assert.deepEqual(bulunan.map((u) => u.baslik), ["yaz-8", "yaz-9"]);
+globalThis.fetch = asilFetch;
+console.log("kesme işareti testi geçti");
