@@ -2,6 +2,8 @@
 // Her magaza.ara(sorgu) -> [{ baslik, url, fiyat (TL | null), stok (bool), yayinci?, dil?, kategori? }], asla throw etmez.
 // stok yalnızca şu an sepete eklenip gönderilebilen ilan için true (ön sipariş / tükendi false).
 // on: ön siparişte (stok false olur). Kartta görünmüyorsa tara.mjs ürün sayfasından (urunKontrol) bulur.
+import { TARAYICI, curlSayfa } from "./magazalar-ek.mjs";
+
 const ONSIP = /Ön Sipari[sş]/i;
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
@@ -195,13 +197,23 @@ export const MAGAZALAR = [
 // Ürün sayfasını açıp arama kartının söylediğini doğrular: { url (yönlendirme sonrası), baslik (<title>), stok, on } | null.
 // Arama kartı ön siparişi göstermeyebiliyor (D&R kartı "sepete ekle", sayfası "Ön Sipariş Verin"), o yüzden stok sayfadan:
 // altı mağazanın hepsi schema.org availability yazıyor; InStock olmalı ve ön sipariş yazısı olmamalı.
-export async function urunKontrol(url) {
+// Hepsiburada tarayıcı başlıkları ister; Trendyol Node fetch'i engellediği için curl ile açılır (bkz. magazalar-ek.mjs).
+export async function urunKontrol(url, curl = curlSayfa) {
   try {
-    const r = await fetch(url, { headers: { "User-Agent": UA, "Accept-Language": "tr-TR,tr;q=0.9" }, signal: AbortSignal.timeout(20_000) });
-    if (!r.ok) return null;
-    const h = await r.text();
+    const site = new URL(url).hostname;
+    const basliklar = { "Accept-Language": "tr-TR,tr;q=0.9", ...(site === "www.hepsiburada.com" && TARAYICI) };
+    let sonUrl, h;
+    if (site === "www.trendyol.com") ({ url: sonUrl, html: h } = await curl(url, basliklar));
+    else {
+      const r = await fetch(url, { headers: { "User-Agent": UA, ...basliklar }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) return null;
+      sonUrl = r.url;
+      h = await r.text();
+    }
+    // 200 dönen bot koruma sayfası ürün sayfası değil: ilan "başka ürün" diye atılmasın
+    if (/HBBlockandCaptcha/.test(h) && !/schema\.org/.test(h)) return null;
     return {
-      url: r.url,
+      url: sonUrl,
       baslik: metin(bul(h, /<title>([^<]*)/) ?? ""),
       stok: /schema\.org\\?\/InStock/.test(h) && !/schema\.org\\?\/(OutOfStock|PreOrder|SoldOut|Discontinued)|Ön Sipariş Verin|Ön Siparişte/.test(h),
       on: /schema\.org\\?\/PreOrder|Ön Sipariş Verin|Ön Siparişte/.test(h),

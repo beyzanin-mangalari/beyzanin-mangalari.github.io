@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 // Amazon/Hepsiburada bot korumasından (Akamai) yalın istekle 403/503 dönüyor; gerçek Chrome'un gezinme başlıklarıyla geçiyor.
-const TARAYICI = {
+export const TARAYICI = {
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
   "sec-ch-ua": '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"',
   "sec-ch-ua-mobile": "?0",
@@ -91,9 +91,16 @@ async function tamadres(q) {
 // (Node 20 ve 24 denendi; aynı istek curl ve Python urllib ile 200). Bu yüzden Trendyol isteği sistemdeki curl ile atılıyor
 // (ubuntu-latest'te kurulu). ponytail: curl yoksa / o da engellenirse Trendyol boş döner.
 const execFileP = promisify(execFile);
-async function curlJson(url, basliklar) {
-  const { stdout } = await execFileP("curl", ["-sS", "--fail", "--max-time", "20", "-A", UA, ...Object.entries(basliklar).flatMap(([k, v]) => ["-H", `${k}: ${v}`]), url], { maxBuffer: 50 << 20 });
-  return JSON.parse(stdout);
+async function curl(url, basliklar, ek = []) {
+  const { stdout } = await execFileP("curl", ["-sS", "--fail", "--max-time", "20", "-A", UA, ...Object.entries(basliklar).flatMap(([k, v]) => ["-H", `${k}: ${v}`]), ...ek, url], { maxBuffer: 50 << 20 });
+  return stdout;
+}
+const curlJson = async (url, basliklar) => JSON.parse(await curl(url, basliklar));
+// Ürün sayfası (urunKontrol): yönlendirme izlenir, son adres çıktının son satırına yazdırılır
+export async function curlSayfa(url, basliklar) {
+  const s = await curl(url, basliklar, ["-L", "-w", "\n%{url_effective}"]);
+  const i = s.lastIndexOf("\n");
+  return { url: s.slice(i + 1), html: s.slice(0, i) };
 }
 
 // Trendyol: www.trendyol.com arama HTML'i Cloudflare arkasında; önyüzün çağırdığı arama ağ geçidi JSON'u kullanılıyor
